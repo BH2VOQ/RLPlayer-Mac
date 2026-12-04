@@ -27,13 +27,17 @@ static const double kMinSelectionSeconds = 0.5;
     BOOL _pressActive;
     BOOL _dragging;
     double _dragAnchor;
+    BOOL _movingSelection;
+    double _originalStart;
+    double _originalEnd;
+    NSTimeInterval _lastPreview;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (!self) return nil;
     self.wantsLayer = YES;
-    self.toolTip = RLPTr(@"波形");
+    self.toolTip = RLPTr(@"拖选或移动片段试听，右键清除循环");
     [self setAccessibilityLabel:RLPTr(@"波形")];
     // 主题切换（设置页/跟随系统）要重绘；视图不持有主题快照，每次绘制再取当前值。
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -185,6 +189,10 @@ static const double kMinSelectionSeconds = 0.5;
     _pressActive = YES;
     _dragging = NO;
     _dragAnchor = [self fractionForEvent:event];
+    _movingSelection = _selecting && _dragAnchor >= _selectionStart && _dragAnchor <= _selectionEnd;
+    _originalStart = _selectionStart;
+    _originalEnd = _selectionEnd;
+    _lastPreview = 0;
 }
 
 - (void)mouseDragged:(NSEvent *)event {
@@ -194,8 +202,19 @@ static const double kMinSelectionSeconds = 0.5;
     if (!_dragging && dx < kDragThreshold) return;   // 手抖仍按"点击"处理
     _dragging = YES;
     _selecting = YES;
-    _selectionStart = MIN(_dragAnchor, fraction);
-    _selectionEnd = MAX(_dragAnchor, fraction);
+    if (_movingSelection) {
+        const double length = _originalEnd - _originalStart;
+        _selectionStart = fmin(1.0 - length, fmax(0.0, _originalStart + fraction - _dragAnchor));
+        _selectionEnd = _selectionStart + length;
+        const NSTimeInterval now = event.timestamp;
+        if (self.onSelect && now - _lastPreview >= .2) {
+            _lastPreview = now;
+            self.onSelect(_selectionStart, _selectionEnd, length * _duration);
+        }
+    } else {
+        _selectionStart = MIN(_dragAnchor, fraction);
+        _selectionEnd = MAX(_dragAnchor, fraction);
+    }
     [self setNeedsDisplay:YES];
 }
 
@@ -204,18 +223,32 @@ static const double kMinSelectionSeconds = 0.5;
     _pressActive = NO;
     if (!_dragging) {
         // 单击 = 跳转（与 web 进度条点击同语义）。选区先清掉，避免旧高亮留在新位置旁。
-        [self clearSelection];
+        [self clearLoopSelection:nil];
         if (self.onSeek) self.onSeek([self fractionForEvent:event]);
         return;
     }
     _dragging = NO;
     const double seconds = fabs(_selectionEnd - _selectionStart) * _duration;
     if (_duration <= 0.0 || seconds < kMinSelectionSeconds) {
-        [self clearSelection];   // <0.5 s 的碎片不留（用户没法取消它）
+        [self clearLoopSelection:nil];
         return;
     }
     if (self.onSelect) self.onSelect(_selectionStart, _selectionEnd, seconds);
     [self setNeedsDisplay:YES];
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    if (!_selecting) return nil;
+    NSMenu *menu = [[NSMenu alloc] init];
+    NSMenuItem *clear = [menu addItemWithTitle:RLPTr(@"清除片段循环") action:@selector(clearLoopSelection:) keyEquivalent:@""];
+    clear.target = self;
+    return menu;
+}
+
+- (void)clearLoopSelection:(id)sender {
+    const BOOL wasSelecting = _selecting;
+    [self clearSelection];
+    if (wasSelecting && self.onClear) self.onClear();
 }
 
 - (void)clearSelection {

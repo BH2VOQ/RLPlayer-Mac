@@ -22,6 +22,52 @@ static NSString *const kABSlotsKey = @"RLPWorkbenchABSlots";
 static NSString *const kMonMasterKey = @"RLPWorkbenchMonitorEnabled";
 static const NSInteger kABSlotCount = 4;
 
+@interface RLPFilterDetailPlot : NSView
+@property (nonatomic, copy) NSArray<NSArray<NSNumber *> *> *series;
+@end
+
+@implementation RLPFilterDetailPlot
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if (self.series.count < 2) return;
+    RLPTheme *theme = [RLPTheme current];
+    NSRect graph = NSMakeRect(46, 22, NSWidth(self.bounds) - 54, NSHeight(self.bounds) - 30);
+    if (NSWidth(graph) <= 0 || NSHeight(graph) <= 0) return;
+    double xmin = [self.series.firstObject[0] doubleValue], xmax = [self.series.lastObject[0] doubleValue];
+    double ymin = [self.series.firstObject[1] doubleValue], ymax = ymin;
+    for (NSArray<NSNumber *> *point in self.series) {
+        ymin = fmin(ymin, point[1].doubleValue);
+        ymax = fmax(ymax, point[1].doubleValue);
+    }
+    if (xmax <= xmin) return;
+    // Reserve a visible vertical span even for a flat passband or constant group delay.
+    if (ymax - ymin < .01) {
+        const double center = (ymax + ymin) / 2;
+        ymin = center - .005;
+        ymax = center + .005;
+    }
+    [theme.line setStroke];
+    [NSBezierPath strokeRect:graph];
+    NSDictionary *attrs = @{NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:9 weight:NSFontWeightRegular],
+                            NSForegroundColorAttributeName: theme.text2};
+    [[NSString stringWithFormat:@"%.4g", ymin] drawAtPoint:NSMakePoint(0, NSMinY(graph)) withAttributes:attrs];
+    [[NSString stringWithFormat:@"%.4g", ymax] drawAtPoint:NSMakePoint(0, NSMaxY(graph) - 11) withAttributes:attrs];
+    [[NSString stringWithFormat:@"%.4g", xmin] drawAtPoint:NSMakePoint(NSMinX(graph), 5) withAttributes:attrs];
+    NSString *last = [NSString stringWithFormat:@"%.4g", xmax];
+    [last drawAtPoint:NSMakePoint(NSMaxX(graph) - [last sizeWithAttributes:attrs].width, 5) withAttributes:attrs];
+
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    for (NSArray<NSNumber *> *point in self.series) {
+        NSPoint p = NSMakePoint(NSMinX(graph) + (point[0].doubleValue - xmin) / (xmax - xmin) * NSWidth(graph),
+                               NSMinY(graph) + (point[1].doubleValue - ymin) / (ymax - ymin) * NSHeight(graph));
+        if (path.elementCount == 0) [path moveToPoint:p]; else [path lineToPoint:p];
+    }
+    [theme.accent setStroke];
+    path.lineWidth = 1.4;
+    [path stroke];
+}
+@end
+
 static NSString *RLPWorkbenchStatusPath(NSDictionary * _Nullable st) {
     if (![st isKindOfClass:[NSDictionary class]]) return @"";
     for (NSString *key in @[@"current", @"currentPath", @"path", @"file"]) {
@@ -139,6 +185,10 @@ static NSArray<NSDictionary<NSString *, NSString *> *> *RLPWorkbenchNormalizeUpn
 }
 
 @interface RLPWorkbenchViewController () <NSTableViewDataSource, NSTableViewDelegate>
+@property (nonatomic, strong) NSPopover *filterDetailPopover;
+@property (nonatomic, strong) NSTextField *filterDetailSummary;
+@property (nonatomic, copy) NSArray<RLPFilterDetailPlot *> *filterDetailPlots;
+@property (nonatomic) NSUInteger filterDetailSequence;
 @property (nonatomic, strong) NSScrollView *scroll;
 @property (nonatomic, strong) NSStackView *stack;
 
@@ -2133,6 +2183,9 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
     RLPWorkbenchMakePopupTruncate(self.filterAll);
     [col addArrangedSubview:self.filterAll];
     [self.filterAll.widthAnchor constraintLessThanOrEqualToAnchor:col.widthAnchor constant:-24].active = YES;
+    NSButton *filterDetail = [NSButton buttonWithTitle:RLPTr(@"滤波器详情") target:self action:@selector(showFilterDetails:)];
+    filterDetail.identifier = @"wb.filter.details";
+    [col addArrangedSubview:filterDetail];
 
     NSStackView *searchPhase = [[NSStackView alloc] init];
     searchPhase.orientation = NSUserInterfaceLayoutOrientationHorizontal;
@@ -3395,6 +3448,108 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
     if (!target.length) { RLPToast(RLPTr(@"当前滤波的同家族没有这个相位")); [self syncPhaseSeg]; return; }
     if ([target isEqualToString:cur]) return;
     [self postSettings:@{(slotIsNx ? @"filterNx" : @"filter"): target}];
+}
+
+- (void)showFilterDetails:(NSButton *)sender {
+    [self.filterDetailPopover close];
+    RLPTheme *theme = [RLPTheme current];
+    NSStackView *card = [[NSStackView alloc] init];
+    card.orientation = NSUserInterfaceLayoutOrientationVertical;
+    card.alignment = NSLayoutAttributeLeading;
+    card.spacing = 7;
+    NSPopUpButton *list = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    list.target = self;
+    list.action = @selector(selectFilterDetail:);
+    list.identifier = @"wb.filter.details.preset";
+    for (NSDictionary *group in RLPFilterGroups(self.filters)) {
+        NSMenuItem *heading = [[NSMenuItem alloc] initWithTitle:group[@"group"] action:nil keyEquivalent:@""];
+        heading.enabled = NO;
+        [list.menu addItem:heading];
+        for (NSDictionary *preset in group[@"items"]) {
+            NSString *name = preset[@"name"];
+            if (![name isKindOfClass:[NSString class]] || [name isEqualToString:@"auto"]) continue;
+            [list addItemWithTitle:name];
+            list.lastItem.representedObject = name;
+        }
+    }
+    NSString *current = RLPWorkbenchEditingFilter(self.settings, self.editingNxFilter, NULL);
+    if (current.length) [list selectItemWithTitle:current];
+    if (![list.selectedItem.representedObject isKindOfClass:[NSString class]]) {
+        for (NSMenuItem *item in list.itemArray) {
+            if ([item.representedObject isKindOfClass:[NSString class]]) { [list selectItem:item]; break; }
+        }
+    }
+    [card addArrangedSubview:list];
+
+    self.filterDetailSummary = RLPLabel(@"", theme.small, theme.text2);
+    self.filterDetailSummary.maximumNumberOfLines = 4;
+    self.filterDetailSummary.lineBreakMode = NSLineBreakByWordWrapping;
+    [card addArrangedSubview:self.filterDetailSummary];
+    [self.filterDetailSummary.widthAnchor constraintEqualToAnchor:card.widthAnchor].active = YES;
+
+    NSArray<NSString *> *titles = @[RLPTr(@"频率响应（Hz / dB）"), RLPTr(@"通带（Hz / dB）"),
+        RLPTr(@"群延迟（Hz / ms）"), RLPTr(@"冲激响应（ms / 相对振幅）")];
+    NSMutableArray<RLPFilterDetailPlot *> *plots = [NSMutableArray arrayWithCapacity:titles.count];
+    for (NSUInteger i = 0; i < titles.count; i += 2) {
+        NSStackView *row = [[NSStackView alloc] init];
+        row.distribution = NSStackViewDistributionFillEqually;
+        row.spacing = 10;
+        [card addArrangedSubview:row];
+        [row.widthAnchor constraintEqualToAnchor:card.widthAnchor].active = YES;
+        for (NSUInteger j = i; j < i + 2; ++j) {
+            NSStackView *column = [[NSStackView alloc] init];
+            column.orientation = NSUserInterfaceLayoutOrientationVertical;
+            column.alignment = NSLayoutAttributeLeading;
+            column.spacing = 0;
+            [row addArrangedSubview:column];
+            [column addArrangedSubview:RLPLabel(titles[j], theme.small, theme.text)];
+            RLPFilterDetailPlot *plot = [[RLPFilterDetailPlot alloc] init];
+            [column addArrangedSubview:plot];
+            [plot.widthAnchor constraintEqualToAnchor:column.widthAnchor].active = YES;
+            [plot.heightAnchor constraintEqualToConstant:94].active = YES;
+            [plots addObject:plot];
+        }
+    }
+    self.filterDetailPlots = plots;
+    self.filterDetailPopover = RLPShowCardPopover(sender, RLPCardController(card, 560, 326), 560);
+    [self selectFilterDetail:list];
+}
+
+- (void)selectFilterDetail:(NSPopUpButton *)sender {
+    NSString *name = sender.selectedItem.representedObject;
+    const NSUInteger sequence = ++self.filterDetailSequence;
+    self.filterDetailSummary.stringValue = RLPTr(@"读取滤波器参考数据…");
+    for (RLPFilterDetailPlot *plot in self.filterDetailPlots) {
+        plot.series = @[];
+        plot.needsDisplay = YES;
+    }
+    if (![name isKindOfClass:[NSString class]]) {
+        self.filterDetailSummary.stringValue = RLPTr(@"滤波器参考数据不可用");
+        return;
+    }
+    __weak __typeof__(self) weakSelf = self;
+    NSString *path = [NSString stringWithFormat:@"/api/filter/detail?name=%@", RLPEnc(name)];
+    [[RLPCoreClient shared] getJSON:path completion:^(NSDictionary *json) {
+        __typeof__(self) s = weakSelf;
+        if (!s || sequence != s.filterDetailSequence || !s.filterDetailPopover.shown) return;
+        if (![json[@"ok"] boolValue]) {
+            s.filterDetailSummary.stringValue = RLPTr(@"滤波器参考数据不可用");
+            return;
+        }
+        NSString *spec = [NSString stringWithFormat:
+            RLPTr(@"参考 %@ → %@ Hz · %@"), json[@"inRate"], json[@"outRate"],
+            [NSString stringWithFormat:RLPTr(@"%@ 抽头 / %@ 级"), json[@"taps"], json[@"stages"]]];
+        NSString *metrics = [NSString stringWithFormat:RLPTr(@"通带纹波 %.4g dB · 阻带峰值 %.1f dB（网格 %.2f Hz）"),
+            [json[@"passRippleDb"] doubleValue], [json[@"stopPeakDb"] doubleValue], [json[@"gridHz"] doubleValue]];
+        NSString *ringing = [NSString stringWithFormat:RLPTr(@"−60 dB 振铃：峰前 %.3g ms / 峰后 %.3g ms"),
+            [json[@"preMs"] doubleValue], [json[@"postMs"] doubleValue]];
+        s.filterDetailSummary.stringValue = [@[spec, metrics, ringing] componentsJoinedByString:@"\n"];
+        NSArray<NSString *> *keys = @[@"response", @"passband", @"delay", @"impulse"];
+        for (NSUInteger i = 0; i < keys.count; ++i) {
+            s.filterDetailPlots[i].series = json[keys[i]];
+            s.filterDetailPlots[i].needsDisplay = YES;
+        }
+    }];
 }
 
 - (void)onFilterSearch:(NSSearchField *)sender {

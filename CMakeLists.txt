@@ -152,6 +152,22 @@ if(APPLE)
   target_include_directories(rtaweb PRIVATE ${CMAKE_SOURCE_DIR}/src)
   target_link_libraries(rtaweb PRIVATE ${RL_PLATFORM_LIBS} "-framework Foundation" ${RL_IMAGE_FRAMEWORKS})
 
+  add_executable(filter_detail_reference tools/filter_detail_reference.cpp)
+  target_link_libraries(filter_detail_reference PRIVATE rtadsp)
+  set(RL_FILTER_DETAIL_HEADER "${CMAKE_CURRENT_BINARY_DIR}/filter_detail.generated.h")
+  add_custom_command(
+    OUTPUT "${RL_FILTER_DETAIL_HEADER}"
+    COMMAND filter_detail_reference "${RL_FILTER_DETAIL_HEADER}.tmp"
+    COMMAND ${CMAKE_COMMAND} -E rename "${RL_FILTER_DETAIL_HEADER}.tmp" "${RL_FILTER_DETAIL_HEADER}"
+    DEPENDS filter_detail_reference
+    VERBATIM)
+  add_custom_target(filter_detail_data DEPENDS "${RL_FILTER_DETAIL_HEADER}")
+  foreach(rl_frontend IN ITEMS rlapp_core rtaweb)
+    add_dependencies(${rl_frontend} filter_detail_data)
+    target_include_directories(${rl_frontend} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(${rl_frontend} PRIVATE RL_FILTER_DETAIL_BUILT=1)
+  endforeach()
+
   # macOS 原生壳（§9 第 9 条 / §10 契约）：单进程内直连 |rlapp::dispatch|。
   # mac_host.mm 用 ARC 语义（WKURLSchemeTask/block 对象生命周期不能被 MRR 误释放）。
   # 实测未开 ARC 时在 startURLSchemeTask 的 objc_msgSend 崩 SIGSEGV，开 ARC 后同场景通过。
@@ -1370,6 +1386,11 @@ endif()
 
 # ---------------- 测试 ----------------
 enable_testing()
+if(TARGET rtaweb AND Python3_Interpreter_FOUND)
+  add_test(NAME playback_loop_mac
+           COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_playback_loop_mac.py"
+                   $<TARGET_FILE:rtaweb>)
+endif()
 
 # 1.1.1 诊断基础：真实 JSONL/轮转/脱敏与隔离子进程退出标记。
 add_executable(test_diag_event tests/test_diag_event.cpp)

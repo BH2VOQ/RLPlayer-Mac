@@ -2444,6 +2444,9 @@ static NSString *RLPCastHandoffFailureText(NSDictionary *r) {
 /// 最近一次拖选（start/end 是 0..1 比例，seconds 是换算后的秒数）。
 /// A/B 段端点后端尚未实现 ⟹ 本轮只留痕 + 高亮，不设循环点（挂账见 evidence）。
 @property (nonatomic, copy) NSDictionary *waveformSelection;
+@property (nonatomic) double waveformCueStart;
+@property (nonatomic) double waveformCueEnd;
+@property (nonatomic, copy) NSString *waveformLoopSession;
 /// v3.3.11 `npSetCover` / `npResetCover`：逐曲封面手动设置与恢复自动。
 @property (nonatomic, strong) RLPDecorativeView *coverShadow;
 @property (nonatomic, strong) RLPDecorativeView *topBarTray;
@@ -2909,8 +2912,20 @@ static NSString *RLPCastHandoffFailureText(NSDictionary *r) {
     };
     self.waveformView.onSelect=^(double start,double end,double seconds){
         __typeof__(self) s=wsWave;
-        if(!s)return;
+        NSString *loopSession = s.webStatus.loopSession;
+        if (!s || !loopSession.length) return;
         s.waveformSelection=@{@"start":@(start),@"end":@(end),@"seconds":@(seconds)};
+        NSString *path = [NSString stringWithFormat:@"/api/playback/loop?id=%@&start=%.9f&end=%.9f",
+            RLPEnc(loopSession), start, end];
+        [[RLPCoreClient shared] postJSON:path body:nil completion:nil];
+    };
+    self.waveformView.onClear=^{
+        __typeof__(self) s=wsWave;
+        NSString *loopSession = s.webStatus.loopSession;
+        s.waveformSelection = nil;
+        if (!loopSession.length) return;
+        NSString *path = [NSString stringWithFormat:@"/api/playback/loop?id=%@&clear=1", RLPEnc(loopSession)];
+        [[RLPCoreClient shared] postJSON:path body:nil completion:nil];
     };
     [host addSubview:self.waveformView];
     // Existing version actions remain reachable from the track context menu.
@@ -5721,17 +5736,24 @@ static NSString *RLPNowPlayingCastDeviceLabel(NSString *device) {
         self.waveformView.hidden = YES;
         return;
     }
-    if ([path isEqualToString:self.waveformPath ?: @""] && self.waveformView.peaks.count) return;
+    const double cueStart = self.webStatus.loopSession.length ? self.webStatus.loopCueStart : -1;
+    const double cueEnd = self.webStatus.loopSession.length ? self.webStatus.loopCueEnd : -1;
+    if ([path isEqualToString:self.waveformPath ?: @""] && self.waveformView.peaks.count &&
+        cueStart == self.waveformCueStart && cueEnd == self.waveformCueEnd) return;
     const NSUInteger seq = ++self.waveformSeq;
     const NSUInteger gen = self.trackGeneration;
     NSString *tk = [self.trackKey copy] ?: @"";
     self.waveformPath = path;
+    self.waveformCueStart = cueStart;
+    self.waveformCueEnd = cueEnd;
     self.waveformSelection = nil;
     [self.waveformView clearWaveform];       // 旧曲包络不能留在新曲上
     // 数据回来之前先收起波形条（同 web 「无波形就不占位」的观感），
     // 否则新曲加载期间会先闪一条空灰带再变成波形。
     self.waveformView.hidden = YES;
     NSString *url = [NSString stringWithFormat:@"/api/waveform?file=%@&bins=512", RLPEnc(path)];
+    if (cueStart >= 0) url = [url stringByAppendingFormat:@"&cs=%.9f", cueStart];
+    if (cueEnd >= 0) url = [url stringByAppendingFormat:@"&ce=%.9f", cueEnd];
     __weak __typeof__(self) ws = self;
     [[RLPCoreClient shared] getJSON:url completion:^(NSDictionary * _Nullable json) {
         __typeof__(self) s = ws;
@@ -5749,9 +5771,18 @@ static NSString *RLPNowPlayingCastDeviceLabel(NSString *device) {
 /// /api/status 每轮调一次：只改播放头浮点值并重绘（不重算波形、不发请求）。
 - (void)updateWaveformPlayheadForStatus:(RLPPlaybackStatus *)status {
     if (!self.waveformView || !status) return;
+    if (![status.loopSession isEqualToString:self.waveformLoopSession ?: @""]) {
+        self.waveformLoopSession = status.loopSession;
+        self.waveformSelection = nil;
+        [self.waveformView clearSelection];
+    }
     const double duration = status.duration;
     const double fraction = duration > 0.0 ? status.position / duration : 0.0;
     self.waveformView.playheadFraction = fraction;   // setter 自己 clamp 到 [0,1]
+    if ([status.currentPath isEqualToString:self.waveformPath] && status.loopSession.length &&
+        (status.loopCueStart != self.waveformCueStart || status.loopCueEnd != self.waveformCueEnd)) {
+        [self loadWaveformForPath:status.currentPath];
+    }
 }
 
 /// 波形点击 → 跳转。守卫与 onCommitSeek 完全同口径（web doSeek：playing / dur>0 / finite），

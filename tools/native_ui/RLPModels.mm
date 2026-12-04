@@ -174,6 +174,9 @@ NSArray<NSString *> *RLPSplitArtistNames(NSString *raw) {
     s.currentPath = cur;
     s.position = Num(json, @"pos");
     s.duration = Num(json, @"dur");
+    s.loopSession = Str(json, @"loopSession");
+    s.loopCueStart = NumCue(json, @"loopCueStart");
+    s.loopCueEnd = NumCue(json, @"loopCueEnd");
     s.volumeDb = VolumeDb(json);
     s.error = Str(json, @"error");
     s.bitPerfect = Str(json, @"bitPerfect");

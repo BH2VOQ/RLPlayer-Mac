@@ -7,7 +7,7 @@ on:
 
 jobs:
   portable:
-    runs-on: ubuntu-24.04
+    runs-on: de-linux
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
