@@ -2214,6 +2214,7 @@ NSDictionary *RLPNativeI18nTable(void) {
             @"20 段 PEQ 启用": @"Enable 20-band PEQ",
             @"PEQ 旁路切换失败": @"Could not change PEQ bypass",
             @"PEQ 旁路": @"PEQ bypassed",
+            @"不载入（关闭均衡）": @"Do not load (bypass EQ)",
             @"PEQ 开": @"PEQ on",
             @"最高支持 DSD512，实际可用倍率取决于设备 DoP 载波能力": @"Supports up to DSD512; available rates depend on the device DoP carrier capability",
             @"详情": @"Details",

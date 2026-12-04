@@ -3714,7 +3714,12 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
             for (NSPopUpButton *pop in @[self_.eqPresetPopup ?: [NSPopUpButton new], self_.quickEqPresetPopup ?: [NSPopUpButton new]]) {
                 [pop removeAllItems];
                 [pop addItemWithTitle:RLPTr(@"加载预设…")];
-                for (id n in names) if ([n isKindOfClass:[NSString class]]) [pop addItemWithTitle:n];
+                for (id name in names) if ([name isKindOfClass:[NSString class]]) [pop addItemWithTitle:name];
+                // Saved names may match the command label. An empty name is reserved by the API.
+                [pop insertItemWithTitle:@"" atIndex:1];
+                NSMenuItem *unload = [pop itemAtIndex:1];
+                unload.title = RLPTr(@"不载入（关闭均衡）");
+                unload.tag = -1;
                 [pop selectItemAtIndex:0];
             }
         }
@@ -3728,12 +3733,16 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
     if (i <= 0) return;
     NSString *name = sender.titleOfSelectedItem;
     if (!name.length) return;
+    const BOOL unload = sender.selectedItem.tag == -1;
     const NSUInteger writeSeq = ++self.peqWriteSeq;
     ++self.peqReadSeq;
     self.peqWriteInFlight += 1;
-    NSString *body = [NSString stringWithFormat:@"action=load&name=%@", RLPEnc(name)];
+    // Bypass only the PEQ stage. Leave the external EQ and all PEQ band/preamp values in place.
+    NSString *path = unload ? @"/api/peq" : @"/api/peq/preset";
+    NSString *body = unload ? @"bypass=1&name=Custom" :
+        [NSString stringWithFormat:@"action=load&name=%@", RLPEnc(name)];
     __weak __typeof__(self) weakSelf = self;
-    [[RLPCoreClient shared] postJSON:@"/api/peq/preset" body:body completion:^(NSDictionary * _Nullable json) {
+    [[RLPCoreClient shared] postJSON:path body:body completion:^(NSDictionary * _Nullable json) {
         __typeof__(self) self_ = weakSelf;
         if (!self_) return;
         if (self_.peqWriteInFlight > 0) self_.peqWriteInFlight -= 1;
@@ -3743,7 +3752,7 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
             if (json[@"bypass"] != nil && [json[@"bypass"] respondsToSelector:@selector(boolValue)]) {
                 self_.peqBypassed = [json[@"bypass"] boolValue];
             }
-            RLPToast([NSString stringWithFormat:@"%@ %@", RLPTr(@"已加载"), name]);
+            RLPToast(unload ? RLPTr(@"PEQ 旁路") : [NSString stringWithFormat:@"%@ %@", RLPTr(@"已加载"), name]);
             [self_.eqView reload];
             [self_ reloadSettings];
             [self_ syncQuickEqControls];

@@ -354,6 +354,20 @@ int main() {
             Ck(vc.peqBypassed == NO && vc.quickEqBypassCheck.state == NSControlStateValueOn,
                "3b-control: normal onEqPresetLoad POST applies bypass=NO",
                [NSString stringWithFormat:@"bypass=%d state=%ld", vc.peqBypassed, (long)vc.quickEqBypassCheck.state]);
+
+            NSMenuItem *unload = [vc.quickEqPresetPopup.menu itemWithTag:-1];
+            Ck(unload != nil, "3c: quick EQ exposes the unload command", nil);
+            if (unload) {
+                [vc.quickEqPresetPopup selectItem:unload];
+                const NSUInteger requestIndex = g_spy.postLog.count;
+                [vc onEqPresetLoad:vc.quickEqPresetPopup];
+                Pump(0.05);
+                NSDictionary *posted = requestIndex < g_spy.postLog.count ? g_spy.postLog[requestIndex] : nil;
+                Ck([posted[@"path"] isEqualToString:@"/api/peq"] &&
+                   [posted[@"body"] isEqualToString:@"bypass=1&name=Custom"] &&
+                   vc.peqBypassed && vc.quickEqBypassCheck.state == NSControlStateValueOff,
+                   "3c: unload bypasses PEQ without sending replacement bands or preamp", posted.description);
+            }
         }
 
         // -----------------------------------------------------------------
