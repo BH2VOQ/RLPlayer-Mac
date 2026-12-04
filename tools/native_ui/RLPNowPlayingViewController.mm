@@ -2915,7 +2915,7 @@ static NSString *RLPCastHandoffFailureText(NSDictionary *r) {
         NSString *loopSession = s.webStatus.loopSession;
         if (!s || !loopSession.length) return;
         s.waveformSelection=@{@"start":@(start),@"end":@(end),@"seconds":@(seconds)};
-        NSString *path = [NSString stringWithFormat:@"/api/playback/loop?id=%@&start=%.9f&end=%.9f",
+        NSString *path = [NSString stringWithFormat:@"/api/loop?id=%@&start=%.9f&end=%.9f",
             RLPEnc(loopSession), start, end];
         [[RLPCoreClient shared] postJSON:path body:nil completion:nil];
     };
@@ -2924,7 +2924,7 @@ static NSString *RLPCastHandoffFailureText(NSDictionary *r) {
         NSString *loopSession = s.webStatus.loopSession;
         s.waveformSelection = nil;
         if (!loopSession.length) return;
-        NSString *path = [NSString stringWithFormat:@"/api/playback/loop?id=%@&clear=1", RLPEnc(loopSession)];
+        NSString *path = [NSString stringWithFormat:@"/api/loop?id=%@&clear=1", RLPEnc(loopSession)];
         [[RLPCoreClient shared] postJSON:path body:nil completion:nil];
     };
     [host addSubview:self.waveformView];

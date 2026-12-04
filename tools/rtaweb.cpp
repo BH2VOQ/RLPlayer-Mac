@@ -9435,7 +9435,7 @@ static void summary_job_start(const std::string& key, rta::meta::EntityKind ek, 
 // ---------------------------------------------------------------------------
 static bool is_side_effect_path(const std::string& p) {
     static const char* kNeedPost[] = {
-        "/api/play", "/api/pause", "/api/stop", "/api/seek", "/api/playback/loop", "/api/skip", "/api/volume",
+        "/api/play", "/api/pause", "/api/stop", "/api/seek", "/api/loop", "/api/skip", "/api/volume",
         "/api/clear", "/api/repeat", "/api/shuffle", "/api/add", "/api/qdel", "/api/qmove",
         "/api/qorder", "/api/qsort", "/api/queue/set", "/api/sq",
         "/api/fav", "/api/pl", "/api/lib/scan", "/api/lib/prune", "/api/lib/remove",
@@ -16533,7 +16533,7 @@ static std::string handle(const rta::net::HttpRequest& rq, std::string& ct) {
         return std::string("{\"ok\":true,\"db\":") + nb + ",\"volumeWritable\":true,\"rawVolumeLocked\":false}";
     }
 
-    if (rq.path.rfind("/api/playback/loop?", 0) == 0) {
+    if (rq.path.rfind("/api/loop?", 0) == 0) {
         ct = "application/json; charset=utf-8";
         const auto id = query_value(rq.path, "id");
         const bool clear = query_value(rq.path, "clear") == "1";

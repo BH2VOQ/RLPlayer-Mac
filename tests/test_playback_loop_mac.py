@@ -64,16 +64,16 @@ def verify(binary, fixture):
             token = status["loopSession"]
             assert status["outMode"] == "null" and 3.9 <= status["dur"] <= 4.1, status
             assert status["loopCueStart"] == 2 and status["loopCueEnd"] == 6, status
-            assert not request("/api/playback/loop", {"id": token, "start": .25, "end": .26},
+            assert not request("/api/loop", {"id": token, "start": .25, "end": .26},
                                post=True, expected=400)["ok"]
-            assert request("/api/playback/loop", {"id": token, "start": .25, "end": .45}, post=True)["ok"]
+            assert request("/api/loop", {"id": token, "start": .25, "end": .45}, post=True)["ok"]
             status_until(lambda status: 1.45 <= status["pos"] < 1.81)
             status_until(lambda status: .97 <= status["pos"] <= 1.14)
-            assert request("/api/playback/loop", {"id": token, "clear": 1}, post=True)["ok"]
+            assert request("/api/loop", {"id": token, "clear": 1}, post=True)["ok"]
             status_until(lambda status: status["pos"] > 1.9)
             assert request("/api/stop", post=True)["ok"]
             status_until(lambda status: not status.get("loopSession"))
-            assert not request("/api/playback/loop", {"id": token, "start": .25, "end": .45},
+            assert not request("/api/loop", {"id": token, "start": .25, "end": .45},
                                post=True, expected=409)["ok"]
             print("PASS PCM loop wraps, clears, uses CUE-relative time and rejects stale sessions")
         except Exception:
