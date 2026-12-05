@@ -599,7 +599,7 @@ int main() {
             g_spy.customPeqResponse = nil;
             [vc reloadEqPresets];
             Pump(0.05);
-            Ck(vc.peqBypassed == YES && vc.eqPresetNames.count == 2 && vc.eqPresetPopup.numberOfItems == 3,
+            Ck(vc.peqBypassed == YES && vc.eqPresetNames.count == 2 && vc.eqPresetPopup.numberOfItems == 4,
                "2-precondition: known EQ state populated (bypass=YES, 2 presets)",
                [NSString stringWithFormat:@"bypass=%d names=%lu items=%ld",
                 vc.peqBypassed, (unsigned long)vc.eqPresetNames.count, (long)vc.eqPresetPopup.numberOfItems]);
@@ -608,7 +608,7 @@ int main() {
             [vc reloadEqPresets];
             Pump(0.05);
             Ck(vc.peqBypassed == YES && vc.eqPresetNames.count == 2 &&
-               vc.eqPresetPopup.numberOfItems == 3 && vc.quickEqPresetPopup.numberOfItems == 3 &&
+               vc.eqPresetPopup.numberOfItems == 4 && vc.quickEqPresetPopup.numberOfItems == 4 &&
                vc.quickEqBypassCheck.state == NSControlStateValueOff,
                "2a: nil /api/peq response preserves known EQ state",
                [NSString stringWithFormat:@"bypass=%d names=%@ eqItems=%ld quickItems=%ld",
@@ -619,7 +619,7 @@ int main() {
             [vc reloadEqPresets];
             Pump(0.05);
             Ck(vc.peqBypassed == YES && vc.eqPresetNames.count == 2 &&
-               vc.eqPresetPopup.numberOfItems == 3 && vc.quickEqPresetPopup.numberOfItems == 3 &&
+               vc.eqPresetPopup.numberOfItems == 4 && vc.quickEqPresetPopup.numberOfItems == 4 &&
                vc.quickEqBypassCheck.state == NSControlStateValueOff,
                "2b: ok:false /api/peq response preserves known EQ state",
                [NSString stringWithFormat:@"bypass=%d names=%@ eqItems=%ld quickItems=%ld",

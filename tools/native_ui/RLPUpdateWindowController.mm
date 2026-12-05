@@ -10,8 +10,7 @@
 //   ④ 手动下载   → 打开清单里的下载页（网盘 / GitHub）
 //   ⑤ 取消下载   → 只置取消标志（协作式，绝不 force-kill）
 //
-// 为什么不用 NSTextView/富文本说明：清单里的 notes 是发布者写的纯文本，
-// 只做等宽显示 + 可选中，避免把外部文本当富文本解释（安全边界）。
+// 清单的 notes 以可选中的纯文本显示，不解释为富文本。
 #import "RLPUpdateWindowController.h"
 #import "RLPSupport.h"
 #import "RLPTheme.h"
@@ -75,6 +74,7 @@ struct RLPUpdatePlan {
 @property (nonatomic, copy) NSString *ignoredVersionDisplay;
 @property (nonatomic) BOOL errorNotesUsesFallback;
 @property (nonatomic) BOOL installedNotesUsesFallback;
+@property (nonatomic) BOOL availableNotesUsesFallback;
 #ifdef RLP_HAVE_UPDATE
 @property (nonatomic) std::shared_ptr<RLPUpdatePlan> planPtr;
 @property (nonatomic, copy) void (^testInstallRunner)(const rta::update::CheckResult &plan,
@@ -165,6 +165,9 @@ struct RLPUpdatePlan {
             if (self.remoteVersion.length) {
                 self.titleField.stringValue = [NSString stringWithFormat:RLPTr(@"发现新版本 %@"), self.remoteVersion];
             }
+            if (self.availableNotesUsesFallback) {
+                self.notesView.string = RLPTr(@"发布者未提供此版本的更新说明。");
+            }
             break;
         case RLPUpdateDisplayInstalled:
             self.titleField.stringValue = RLPTr(@"更新已安装");
@@ -216,16 +219,19 @@ struct RLPUpdatePlan {
     self.titleField.translatesAutoresizingMaskIntoConstraints = NO;
     [self.infoView addSubview:self.titleField];
 
-    self.notesView = [[NSTextView alloc] initWithFrame:NSZeroRect];
+    NSScrollView *notesScroll = [NSTextView scrollableTextView];
+    self.notesView = (NSTextView *)notesScroll.documentView;
     self.notesView.editable = NO;
+    self.notesView.selectable = YES;
+    self.notesView.richText = NO;
     self.notesView.drawsBackground = NO;
+    self.notesView.textContainerInset = NSMakeSize(0, 4);
     self.notesView.font = t.body;
     self.notesView.textColor = t.text;
-    self.notesView.string = @"";
-    NSScrollView *notesScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     notesScroll.drawsBackground = NO;
+    notesScroll.hasHorizontalScroller = NO;
     notesScroll.hasVerticalScroller = YES;
-    notesScroll.documentView = self.notesView;
+    notesScroll.autohidesScrollers = YES;
     notesScroll.translatesAutoresizingMaskIntoConstraints = NO;
     [self.infoView addSubview:notesScroll];
 
@@ -561,8 +567,11 @@ struct RLPUpdatePlan {
     self.ignoredVersionDisplay = nil;
     self.errorNotesUsesFallback = NO;
     self.installedNotesUsesFallback = NO;
-    self.titleField.stringValue = [NSString stringWithFormat:RLPTr(@"发现新版本 %@"), version];
+    self.availableNotesUsesFallback = ![notes stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet].length;
     self.notesView.string = notes;
+    [self refreshLocalizedStateText];
+    [self.notesView scrollRangeToVisible:NSMakeRange(0, 0)];
     [self switchToInfoState];
     [self showWindow:nil];
     [self.window makeKeyAndOrderFront:nil];

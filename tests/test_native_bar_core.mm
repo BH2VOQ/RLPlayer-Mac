@@ -127,7 +127,7 @@ int main() {
         {
             NSTask *say = [[NSTask alloc] init];
             say.launchPath = @"/usr/bin/say";
-            say.arguments = @[ @"-o", media, @"test" ];
+            say.arguments = @[ @"-o", media, @"test playback fixture one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty" ];
             @try { [say launch]; [say waitUntilExit]; } @catch (NSException *e) { (void)e; }
         }
         ck([[NSFileManager defaultManager] fileExistsAtPath:media] &&

@@ -3337,20 +3337,11 @@ static CGFloat RLPNPMetaChipWidth(NSButton *b) {
     const CGFloat bodyH = MAX(0.0, bottom - by);
     self.analysisPanel.frame = NSMakeRect(gutter, by, side, bodyH);
     self.railPanel.frame = NSMakeRect(w - gutter - side, by, side, bodyH);
-    if (self.analysisPanel.hidden && self.railPanel.hidden) {
-        self.lyricScroll.frame = NSMakeRect(gutter, by, MAX(80.0, w - gutter * 2.0), bodyH);
-    } else if (self.analysisPanel.hidden) {
-        const CGFloat lw = MAX(80.0, NSMinX(self.railPanel.frame) - colGap - gutter);
-        self.lyricScroll.frame = NSMakeRect(gutter, by, lw, bodyH);
-    } else if (self.railPanel.hidden) {
-        const CGFloat lx = NSMaxX(self.analysisPanel.frame) + colGap;
-        const CGFloat lw = MAX(80.0, (w - gutter) - lx);
-        self.lyricScroll.frame = NSMakeRect(lx, by, lw, bodyH);
-    } else {
-        const CGFloat lx = NSMaxX(self.analysisPanel.frame) + colGap;
-        const CGFloat lw = MAX(80.0, NSMinX(self.railPanel.frame) - colGap - lx);
-        self.lyricScroll.frame = NSMakeRect(lx, by, lw, bodyH);
-    }
+    // 任一侧栏展开时，在歌词两边留出相同宽度，避免歌词偏离播放页的中线。
+    const BOOL anyPanelVisible = !self.analysisPanel.hidden || !self.railPanel.hidden;
+    const CGFloat lyricInset = gutter + (anyPanelVisible ? side + colGap : 0.0);
+    const CGFloat lyricWidth = MAX(0.0, w - 2.0 * lyricInset);
+    self.lyricScroll.frame = NSMakeRect((w - lyricWidth) / 2.0, by, lyricWidth, bodyH);
     [self updateLyricFadeMask];   // 视口高度变了要重算 26pt 渐隐位置
     // ---- 音频分析面板：无头两段式排版（顶部动作分段条 + 三张摘要卡）----
     {

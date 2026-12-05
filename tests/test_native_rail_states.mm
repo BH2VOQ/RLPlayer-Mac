@@ -24,6 +24,7 @@
 #import "RLPSupport.h"
 
 #include <cstdio>
+#include <cmath>
 
 static int g_pass = 0, g_fail = 0;
 static void Ck(BOOL ok, const char *what, NSString *detail) {
@@ -91,6 +92,10 @@ static NSArray<NSView *> *RailCards(NSView *rail) {
 
 @interface RLPNowPlayingViewController (RailStatesTest)
 - (void)renderRailMetadata;
+- (void)applyLyricText:(NSString *)text forPath:(NSString *)path;
+- (void)layoutWebPlayback;
+- (void)onToggleAnalysis:(id)sender;
+- (void)onToggleRail:(id)sender;
 @end
 
 int main() {
@@ -181,6 +186,45 @@ int main() {
         BOOL sawTrack = NO;
         for (NSString *p in g_gets) if ([p hasPrefix:@"/api/entity/summary?kind=track"]) sawTrack = YES;
         Ck(sawTrack, "重试请求 = /api/entity/summary?kind=track", [g_gets componentsJoinedByString:@" | "]);
+
+        [vc applyLyricText:@"[00:01.00]Lyrics stay centered" forPath:@"/x.flac"];
+        NSView *page = FindById(v, @"npPage");
+        NSView *analysis = FindById(page, @"npAnal");
+        NSView *lyrics = FindById(page, @"npLyric");
+        NSView *line = [[vc valueForKey:@"lyricRows"] firstObject];
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        id savedAnalysisHidden = [defaults objectForKey:@"RLPNPAnalysisHidden"];
+        id savedRailHidden = [defaults objectForKey:@"RLPNPRailHidden"];
+        Ck(page && analysis && lyrics && line, "歌词与两个侧栏已加载", @"缺少播放页视图");
+        if (page && analysis && lyrics && line) {
+            for (NSValue *size in @[[NSValue valueWithSize:NSMakeSize(680, 600)],
+                                    [NSValue valueWithSize:NSMakeSize(900, 600)],
+                                    [NSValue valueWithSize:NSMakeSize(1400, 900)]]) {
+                v.frame = NSMakeRect(0, 0, size.sizeValue.width, size.sizeValue.height);
+                [v layoutSubtreeIfNeeded];
+                [vc layoutWebPlayback];
+                // 关闭两栏 → 只开右栏 → 两栏都开 → 只开左栏 → 关闭两栏。
+                for (NSNumber *state in @[@0, @1, @3, @2, @0]) {
+                    BOOL showRail = (state.unsignedIntegerValue & 1) != 0;
+                    BOOL showAnalysis = (state.unsignedIntegerValue & 2) != 0;
+                    if (rail.hidden == showRail) [vc onToggleRail:nil];
+                    if (analysis.hidden == showAnalysis) [vc onToggleAnalysis:nil];
+                    NSRect frame = [page convertRect:lyrics.bounds fromView:lyrics];
+                    CGFloat center = NSMidX(page.bounds);
+                    CGFloat lineCenter = NSMidX([page convertRect:line.bounds fromView:line]);
+                    BOOL clear = (!showRail || NSMaxX(frame) < NSMinX(rail.frame)) &&
+                                 (!showAnalysis || NSMinX(frame) > NSMaxX(analysis.frame));
+                    Ck(NSHeight(frame) > 0 && NSWidth(frame) > 0 &&
+                       std::fabs(NSMidX(frame) - center) <= 0.5 &&
+                       std::fabs(lineCenter - center) <= 0.5 && clear,
+                       "歌词水平居中且不与可见侧栏相交",
+                       [NSString stringWithFormat:@"size=%@ state=%@ lyric=%.1f line=%.1f center=%.1f clear=%d",
+                        NSStringFromSize(size.sizeValue), state, NSMidX(frame), lineCenter, center, (int)clear]);
+                }
+            }
+        }
+        [defaults setObject:savedAnalysisHidden forKey:@"RLPNPAnalysisHidden"];
+        [defaults setObject:savedRailHidden forKey:@"RLPNPRailHidden"];
 
         std::printf("结果：%d passed, %d failed\n", g_pass, g_fail);
         return g_fail == 0 ? 0 : 1;

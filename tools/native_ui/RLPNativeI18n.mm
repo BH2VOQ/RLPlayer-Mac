@@ -2359,6 +2359,7 @@ NSDictionary *RLPNativeI18nTable(void) {
             @"硬件直通": @"Hardware Direct",
             @"按设备降级（原采样率）": @"Device fallback (source rate)",
             @"当前输出不支持升频，切回高规格设备将自动恢复": @"Upsampling not supported on current output; switches back automatically on high-rate DAC",
+            @"发布者未提供此版本的更新说明。": @"The publisher did not provide release notes for this version.",
             @"网络请求失败": @"Network request failed",
             @"尚未配置 API Key": @"API key is not configured yet",
             @"未选择 UPnP / DLNA 渲染器：设置 → 输出 → 目标渲染器（点「重新发现」刷新列表）": @"No UPnP / DLNA renderer selected: Settings → Output → Target renderer (click Discover again to refresh the list)",

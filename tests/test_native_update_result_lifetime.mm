@@ -24,8 +24,9 @@
 // 再跑主队列。修复后主线程必须看到完整、正确的 notes；
 // 未修复（引用捕获）时主线程读到已释放缓冲 —— 要么直接崩，要么 notes 视图是空/垃圾。
 //
-// 纪律：隔离 state/library；不联网（不调 begin_check）；不发声；窗口出现后立刻关掉。
+// 纪律：隔离 state/library；不联网（不调 begin_check）；窗口仅离屏布局。
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #import "RLPUpdateWindowController.h"
 #import "RLPTheme.h"
 #import "RLPSupport.h"
@@ -66,6 +67,8 @@
 @end
 
 static int gFail = 0, gPass = 0;
+static void SkipWindowDisplay(id, SEL, id) {}
+
 static void Ck(BOOL ok, NSString *what, NSString *detail) {
     if (ok) { ++gPass; std::printf("  [PASS] %s\n", what.UTF8String); }
     else {
@@ -121,6 +124,10 @@ int main() {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(makeKeyAndOrderFront:)),
+                                 (IMP)SkipWindowDisplay);
+        method_setImplementation(class_getInstanceMethod(NSWindow.class, @selector(orderFront:)),
+                                 (IMP)SkipWindowDisplay);
         std::printf("=== test_native_update_result_lifetime（跨线程所有权判据 · 不联网 · 不出声）===\n");
 
         NSString *rootDir = [NSTemporaryDirectory() stringByAppendingPathComponent:
@@ -224,6 +231,27 @@ int main() {
                 r.notes = notesText;
                 return r;
             };
+
+            // 版本说明很长时仍能换行、滚动，并从首行开始显示。
+            std::string releaseNotes;
+            for (int line = 0; line < 48; ++line) releaseNotes += "• Updated feature\n";
+            [ctrl postCheckResult:makeAvail("9.9.9", releaseNotes) manually:NO];
+            Pump(0.1);
+            [ctrl.window.contentView layoutSubtreeIfNeeded];
+            NSScrollView *notesScroll = notes.enclosingScrollView;
+            [notes.layoutManager ensureLayoutForTextContainer:notes.textContainer];
+            Ck([notes.string isEqualToString:[NSString stringWithUTF8String:releaseNotes.c_str()]] &&
+               notes.selectable && !notes.editable && !notes.richText &&
+               notesScroll.hasVerticalScroller && notes.textContainer.widthTracksTextView &&
+               NSHeight([notes.layoutManager usedRectForTextContainer:notes.textContainer]) >
+                   notesScroll.contentSize.height,
+               @"新版本的多行更新说明可以完整阅读、滚动和复制", @"更新说明未随正文换行或滚动");
+
+            [ctrl postCheckResult:makeAvail("9.9.9", " \n\t") manually:NO];
+            Pump(0.1);
+            Ck([notes.string isEqualToString:RLPTr(@"发布者未提供此版本的更新说明。")] &&
+               [ctrl canInstallPlan],
+               @"旧清单无说明时显示提示且仍可更新", notes.string);
 
             // 1) 检查失败结果：立刻废除先前 9.9.9 的旧计划且不可安装
             {

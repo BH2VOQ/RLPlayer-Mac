@@ -9,6 +9,7 @@ mkdir -p "$build_dir"
 python3 tools/gen_i18n_table.py --check
 python3 tools/gen_native_i18n.py --check
 python3 tools/check_native_i18n_coverage.py --check
+python3 tools/update_release_notes.py
 
 for name in test_filter_family test_dither test_peq test_render_loop_dry; do
     printf '\nCompile and run %s\n' "$name"
