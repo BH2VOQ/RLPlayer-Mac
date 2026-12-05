@@ -90,6 +90,9 @@ using rta::render::SinkOpenOpts;
 #include "meta/statusflags.h"       // gpu/gpuUsed 组合语义（用户 261024-04 #8，/api/status 与 /api/signal 同源）
 #include "meta/lyrics_ai.h"          // 1.1.7.90 歌词 AI：翻译/音译/假名/繁体（/api/lyrics/ai，上游 v3.3.11 移植）
 #include "dsp/filter_families.h"
+#ifdef RL_FILTER_DETAIL_BUILT
+#include "filter_detail.generated.h"
+#endif
 #include "dsp/filter_family.h"      // U8：滤波器族标注（/api/filters 的 family / familyLabel）
 #include "dsp/oversample_peak.h"
 #include "dsp/eq_text.h"
@@ -605,6 +608,35 @@ struct PlayerState {
     }
 };
 static PlayerState g_ps;
+
+// A loop belongs to one open PCM stream. Requests from an old track or output
+// session cannot change the range of a new stream, including another CUE track.
+struct TrackLoopState {
+    std::mutex mutex;
+    std::string id;
+    uint64_t generation = 0;
+    double duration = 0;
+    double cueStart = -1;
+    double cueEnd = -1;
+    rta::render::PlaybackLoop range;
+};
+static TrackLoopState g_trackLoop;
+
+struct TrackLoopSession {
+    TrackLoopSession(double duration, double cueStart, double cueEnd) {
+        std::lock_guard lock(g_trackLoop.mutex);
+        g_trackLoop.id = duration >= .5 ? std::to_string(++g_trackLoop.generation) : "";
+        g_trackLoop.duration = duration;
+        g_trackLoop.cueStart = cueStart;
+        g_trackLoop.cueEnd = cueEnd;
+        g_trackLoop.range = {};
+    }
+    ~TrackLoopSession() {
+        std::lock_guard lock(g_trackLoop.mutex);
+        g_trackLoop.id.clear();
+        g_trackLoop.range = {};
+    }
+};
 
 // 写"输出格式自证"字段（2026-10-26 F-5）。**唯一入口**：字段成组更新，
 // 且必须持 ps.mtx —— /api/status 的读线程在同一把锁下取值。
@@ -6633,7 +6665,15 @@ static bool play_one_impl(const std::string& file, const PlayParams& pIn, rta::a
                                                             : rta::dsp::DOP_MARKER_A;
             rta::audio::append_dop_silence_frames(pend, outCh, needFrames, first);
         };
-        rta::render::render_loop(*sink, rl);
+        {
+            const double loopDuration = !dop && deviceRate > 0 ? double(totalOut) / deviceRate : 0;
+            TrackLoopSession session(loopDuration, p.cueStart, p.cueEnd);
+            if (loopDuration >= .5) rl.playbackLoop = [] {
+                std::lock_guard lock(g_trackLoop.mutex);
+                return g_trackLoop.range;
+            };
+            rta::render::render_loop(*sink, rl);
+        }
 
         RQ.abort.store(true); RQ.cv.notify_all();
         if (prod.joinable()) prod.join();
@@ -9395,7 +9435,7 @@ static void summary_job_start(const std::string& key, rta::meta::EntityKind ek, 
 // ---------------------------------------------------------------------------
 static bool is_side_effect_path(const std::string& p) {
     static const char* kNeedPost[] = {
-        "/api/play", "/api/pause", "/api/stop", "/api/seek", "/api/skip", "/api/volume",
+        "/api/play", "/api/pause", "/api/stop", "/api/seek", "/api/loop", "/api/skip", "/api/volume",
         "/api/clear", "/api/repeat", "/api/shuffle", "/api/add", "/api/qdel", "/api/qmove",
         "/api/qorder", "/api/qsort", "/api/queue/set", "/api/sq",
         "/api/fav", "/api/pl", "/api/lib/scan", "/api/lib/prune", "/api/lib/remove",
@@ -15648,6 +15688,18 @@ static std::string handle(const rta::net::HttpRequest& rq, std::string& ct) {
         return "{\"ok\":true,\"note\":\"macOS 无 WASAPI 独占缓冲学习缓存（CoreAudio 由设备自管周期）\"}";
     }
 
+#ifdef RL_FILTER_DETAIL_BUILT
+    if (rq.method == "GET" && rq.path.rfind("/api/filter/detail?", 0) == 0) {
+        ct = "application/json; charset=utf-8";
+        const auto name = query_value(rq.path, "name");
+        for (const auto& reference : kFilterDetails) {
+            if (reference.name == name) return std::string(reference.json);
+        }
+        rta::net::webui_set_status(404);
+        return "{\"ok\":false,\"error\":\"filter_detail_not_found\"}";
+    }
+#endif
+
     // 滤波器预设表（含每个预设【自带的相位】）：
     // 用户 2026-10-22 功能2 的诉求是「'跟随预设'到底跟的是什么」说不清。
     // 让后端把真相源交出来，前端只负责显示 —— 避免前端再抄一份相位表（那必然漂移）。
@@ -16488,6 +16540,27 @@ static std::string handle(const rta::net::HttpRequest& rq, std::string& ct) {
         return std::string("{\"ok\":true,\"db\":") + nb + ",\"volumeWritable\":true,\"rawVolumeLocked\":false}";
     }
 
+    if (rq.path.rfind("/api/loop?", 0) == 0) {
+        ct = "application/json; charset=utf-8";
+        const auto id = query_value(rq.path, "id");
+        const bool clear = query_value(rq.path, "clear") == "1";
+        double start = 0, end = 0;
+        std::lock_guard lock(g_trackLoop.mutex);
+        if (id.empty() || id != g_trackLoop.id) {
+            rta::net::webui_set_status(409);
+            return "{\"ok\":false,\"error\":\"playback_session_changed\"}";
+        }
+        if (!clear && (!parse_num_strict(query_value(rq.path, "start"), start) ||
+            !parse_num_strict(query_value(rq.path, "end"), end) ||
+            start < 0 || end > 1 || (end - start) * g_trackLoop.duration < .5)) {
+            rta::net::webui_set_status(400);
+            return "{\"ok\":false,\"error\":\"invalid_playback_loop\"}";
+        }
+        g_trackLoop.range = {start, end};
+        if (!clear) ps.seekReq.store(start);
+        return "{\"ok\":true}";
+    }
+
     if (rq.path.rfind("/api/seek", 0) == 0) {
         ct = "application/json; charset=utf-8";
         double frac = 0.0;
@@ -16640,8 +16713,16 @@ static std::string handle(const rta::net::HttpRequest& rq, std::string& ct) {
         gpuIn.convGpu      = castMode ? false : ps.gpuConvUsed.load();
         const rta::meta::PlaybackGpuFlags gpuF = rta::meta::playback_gpu_flags(gpuIn);
         const ProcMemInfo memNow = proc_mem();   // 内存遥测（大文件卡死判据：峰值内存）
-        j << "{\"ok\":true"
-          << ",\"wsMb\":" << memNow.wsMb
+        j << "{\"ok\":true";
+        if (!castMode && playingStat) {
+            std::lock_guard loopLock(g_trackLoop.mutex);
+            if (!g_trackLoop.id.empty()) {
+                j << ",\"loopSession\":\"" << g_trackLoop.id << "\""
+                  << ",\"loopCueStart\":" << g_trackLoop.cueStart
+                  << ",\"loopCueEnd\":" << g_trackLoop.cueEnd;
+            }
+        }
+        j << ",\"wsMb\":" << memNow.wsMb
           << ",\"wsPeakMb\":" << memNow.peakMb
           << ",\"playing\":" << (playingStat ? "true" : "false")
           << ",\"current\":\"" << jesc(curStat) << "\""

@@ -55,6 +55,13 @@ static int RunSmoke(void) {
            statusOK && [status[@"playing"] boolValue] ? "true" : "false");
     if (!statusOK) ++fail;
 
+    NSDictionary *filter = [core jsonWithMethod:@"GET" path:@"/api/filter/detail?name=poly-sinc-short-lp" body:nil];
+    BOOL filterOK = [filter[@"ok"] boolValue] && [filter[@"inRate"] intValue] == 44100
+        && [filter[@"outRate"] intValue] == 176400 && [filter[@"response"] count] == 257
+        && [filter[@"impulse"] count] > 1;
+    printf("  [%s] /api/filter/detail reference data\n", filterOK ? "PASS" : "FAIL");
+    if (!filterOK) ++fail;
+
     [core shutdown];
     printf("\n%s（%d 项失败）\n", fail == 0 ? "native smoke 全部通过" : "native smoke 有失败", fail);
     return fail == 0 ? 0 : fail;

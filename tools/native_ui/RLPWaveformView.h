@@ -38,8 +38,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 点击（未拖选）→ 上层换算成 POST /api/seek?pos=。
 @property (nonatomic, copy, nullable) void (^onSeek)(double fraction);
-/// 拖选 ≥0.5 s 才回调（本包只做高亮/留痕，不设 A/B 段端点）。
+/// 拖选 ≥0.5 s 或移动已有选区时更新循环范围。
 @property (nonatomic, copy, nullable) void (^onSelect)(double startFraction, double endFraction, double seconds);
+@property (nonatomic, copy, nullable) void (^onClear)(void);
 
 - (void)setPeaks:(nullable NSArray<NSNumber *> *)peaks
               rms:(nullable NSArray<NSNumber *> *)rms

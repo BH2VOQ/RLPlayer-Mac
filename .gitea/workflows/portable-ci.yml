@@ -1,0 +1,23 @@
+name: RLPlayer portable CI
+
+on:
+  push:
+    branches: [main, 'dev/**']
+  pull_request:
+
+jobs:
+  portable:
+    runs-on: de-linux
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare C++ and Python
+        run: |
+          if ! command -v g++ >/dev/null || ! command -v python3 >/dev/null; then
+            apt-get update
+            apt-get install -y --no-install-recommends g++ python3
+          fi
+      - name: Compile and run portable regressions
+        run: bash tools/run_portable_ci.sh

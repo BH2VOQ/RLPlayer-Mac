@@ -73,6 +73,9 @@ NSArray<NSString *> *RLPSplitArtistNames(NSString * _Nullable raw);
 @property (nonatomic) double position;
 @property (nonatomic) double duration;
 @property (nonatomic) double volumeDb;
+@property (nonatomic, copy) NSString *loopSession;
+@property (nonatomic) double loopCueStart;
+@property (nonatomic) double loopCueEnd;
 @property (nonatomic, copy) NSString *error;
 @property (nonatomic, copy) NSString *bitPerfect;
 /// 后端给的位完美判定原因（照实显示，不自己编）。

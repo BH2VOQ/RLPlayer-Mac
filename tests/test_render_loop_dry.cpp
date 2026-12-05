@@ -325,6 +325,42 @@ int main() {
 #endif
     std::printf("== render_loop_dry：dry/STAT/WFAIL/DEVICE_LOST/L2（mock）==\n");
 
+    for (bool fastFeed : {false, true}) {
+        struct LoopSink : ScriptSink {
+            explicit LoopSink(Bench& b) : ScriptSink(&b.clock, 128, 16, 128), bench(b) { padOnSuccess_ = 0; }
+            Bench& bench;
+            std::vector<size_t> positions, writes;
+            size_t write_available(const int32_t* pcm, size_t frames) override {
+                positions.push_back(bench.played.load());
+                writes.push_back(frames);
+                if (writes.size() == 3) bench.stop.store(true);
+                return ScriptSink::write_available(pcm, frames);
+            }
+        };
+        Bench b;
+        auto h = b.make(100);
+        h.inFrames = h.totalOut = 100;
+        h.fastFeed = fastFeed;
+        b.played.store(20);
+        b.feed_frames(80);
+        uint64_t epoch = b.rq.epoch.load();
+        int ticks = 0;
+        h.playbackLoop = [&] {
+            if (++ticks > 20) b.stop.store(true);
+            if (const auto next = b.rq.epoch.load(); next != epoch) {
+                epoch = next;
+                b.feed_frames(80);
+            }
+            return rta::render::PlaybackLoop{.2, .55};
+        };
+        LoopSink sink(b);
+        rta::render::render_loop(sink, h);
+        ck(sink.positions == std::vector<size_t>{20, 20, 20} &&
+            sink.writes == std::vector<size_t>{35, 35, 35} && epoch == 3,
+            fastFeed ? "PCM loop clips fast writes and seeks on each turn"
+                     : "PCM loop clips paced writes and seeks on each turn");
+    }
+
     // Fast-feed must write queued data before its first wait; no physical audio.
     {
         struct FastSink : ScriptSink {

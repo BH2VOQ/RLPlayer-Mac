@@ -145,6 +145,15 @@ struct RenderQ {
     std::atomic<bool>     gpu{false};
 };
 
+struct PlaybackLoop {
+    double start = 0.0;
+    double end = 0.0;
+
+    bool enabled() const { return end > start; }
+    size_t first_frame(size_t frames) const { return size_t(start * double(frames)); }
+    size_t end_frame(size_t frames) const { return size_t(end * double(frames)); }
+};
+
 // ---------------- 渲染循环的宿主状态 ----------------
 // 指针全部指向 rtaweb 侧的真实状态（PlayerState / g_dbg* / 局部 RQ），
 // 测试侧则指向 mock 状态 —— 循环本身两种场景逐字节同一份代码。
@@ -170,6 +179,7 @@ struct RenderHost {
     uint32_t inRate  = 0;
     size_t   inFrames = 0;
     size_t   totalOut = 0;
+    std::function<PlaybackLoop()> playbackLoop;
 
     // ---- 诊断计数（原 g_dbg* 全局）----
     std::atomic<long long>* dbgW0    = nullptr;
@@ -391,7 +401,12 @@ inline void render_loop(OutSink& sink, RenderHost& h) {
         if (pausedNow) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); continue; }
 
         // 响应跳转：Reset 清空设备缓冲，让生产者从新位置重建管线
-        const double sk = h.seekReq->exchange(-1.0);
+        const auto loop = h.playbackLoop ? h.playbackLoop() : PlaybackLoop{};
+        const bool looping = loop.enabled() && loop.end_frame(h.totalOut) > loop.first_frame(h.totalOut);
+        const size_t loopEnd = looping ? loop.end_frame(h.totalOut) : h.totalOut;
+        double sk = h.seekReq->exchange(-1.0);
+        if (sk < 0 && looping && (played >= loopEnd || played < loop.first_frame(h.totalOut)))
+            sk = loop.start;
         if (sk >= 0.0) {
             if (h.dlogFn) h.dlogFn("seek " + std::to_string((int)(sk * 100)) + "%");
             // 不要调用 IAudioClient::Reset()：实测 Reset+Start 之后 GetCurrentPadding
@@ -553,9 +568,10 @@ inline void render_loop(OutSink& sink, RenderHost& h) {
             }
         };
 
-        if (h.fastFeed && pendFrames > 0) {
+        const size_t writeFrames = looping ? std::min(pendFrames, loopEnd - played) : pendFrames;
+        if (h.fastFeed && writeFrames > 0) {
             const long long padBefore = sink.pad_before_write();   // 必须在本行之后的写入【之前】
-            w = sink.write_available(pend.data(), pendFrames);
+            w = sink.write_available(pend.data(), writeFrames);
             const double tFirst = nowSec();
             record_attempt(w, padBefore, tFirst);
         }
@@ -575,9 +591,9 @@ inline void render_loop(OutSink& sink, RenderHost& h) {
             evLastT = evT;
         }
 
-        if (pendFrames > 0 && (!h.fastFeed || w == 0)) {
+        if (writeFrames > 0 && (!h.fastFeed || w == 0)) {
             const long long padBefore = sink.pad_before_write();   // 同上：写前采样
-            w = sink.write_available(pend.data(), pendFrames);
+            w = sink.write_available(pend.data(), writeFrames);
             const double tSecond = nowSec();
             record_attempt(w, padBefore, tSecond);
         }
