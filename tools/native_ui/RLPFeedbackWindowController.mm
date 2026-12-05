@@ -248,6 +248,11 @@
         if (!self_) return;
         NSString *diag = (wantDiag && data.length)
             ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"") : @"";
+        if (wantDiag && diag.length) {
+            NSData *diagBytes = [diag dataUsingEncoding:NSUTF8StringEncoding];
+            id parsed = diagBytes ? [NSJSONSerialization JSONObjectWithData:diagBytes options:0 error:nil] : nil;
+            if ([parsed isKindOfClass:[NSDictionary class]] && [parsed[@"ok"] respondsToSelector:@selector(boolValue)] && ![parsed[@"ok"] boolValue]) diag = @"";
+        }
         if (wantDiag && !diag.length) {
             // 打包失败要如实说，但仍允许只发正文（用户可能只想说句话）
             self_.status.stringValue = RLPTr(@"诊断包读取失败，将只提交正文");

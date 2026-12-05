@@ -2184,12 +2184,12 @@ static NSString *RLPSettingsControlValueString(NSView *v) {
     self.ratePopup = [self popupForKey:@"sp_rate"
         items:@[ RLPTr(@"跟随系统"), RLPTr(@"自动（设备最高）"), RLPTr(@"源采样率"),
                  @"44100", @"48000", @"88200", @"96000", @"176400", @"192000",
-                 @"352800", @"384000", @"705600", @"768000" ]
+                 @"352800", @"384000", @"705600", @"768000", @"1411200", @"1536000" ]
         action:@selector(onRate:)];
     {
         NSArray<NSString *> *vals = @[ @"follow", @"max", @"src",
             @"44100", @"48000", @"88200", @"96000", @"176400", @"192000",
-            @"352800", @"384000", @"705600", @"768000" ];
+            @"352800", @"384000", @"705600", @"768000", @"1411200", @"1536000" ];
         for (NSUInteger i = 0; i < vals.count && i < (NSUInteger)self.ratePopup.numberOfItems; ++i)
             [self.ratePopup itemAtIndex:(NSInteger)i].representedObject = vals[i];
     }
@@ -4975,6 +4975,13 @@ static BOOL RLPFeedbackTextBlank(NSString *s) {
         if (!self_) return;
         NSString *diag = data.length
             ? ([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"") : @"";
+        NSDictionary *diagObject = nil;
+        if (diag.length) {
+            NSData *diagBytes = [diag dataUsingEncoding:NSUTF8StringEncoding];
+            id parsed = diagBytes ? [NSJSONSerialization JSONObjectWithData:diagBytes options:0 error:nil] : nil;
+            if ([parsed isKindOfClass:[NSDictionary class]]) diagObject = parsed;
+            if ([diagObject[@"ok"] respondsToSelector:@selector(boolValue)] && ![diagObject[@"ok"] boolValue]) diag = @"";
+        }
         if (!diag.length) {
             const double durMs = ([NSProcessInfo processInfo].systemUptime - diagT0) * 1000.0;
             RLPDiagEvent(@"error", @"api_fail", @"settings:diag", @"/api/diagjson", 500, durMs, @"empty_response");

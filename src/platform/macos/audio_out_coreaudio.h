@@ -34,6 +34,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 // 2026-10-25：欠载归因（ZeroAttrib / quantize_period_write）从被移除的 wasapi_out.h
 // 提取到跨平台头 audio/write_attrib.h。功能不能删、只做全量移植 ——「写不进去」的
@@ -96,9 +97,9 @@ inline std::vector<uint32_t> device_rates(AudioDeviceID dev) {
     std::vector<AudioValueRange> ranges(n);
     if (::AudioObjectGetPropertyData(dev, &addr, 0, nullptr, &size, ranges.data()) != noErr)
         return out;
-    // 范围可能很宽（如 1..960000），这里只挑出本项目关心的标准采样率
+    // 范围可能很宽（如 1..1536000），这里只挑出本项目关心的标准采样率
     static const uint32_t kStd[] = {44100, 48000, 88200, 96000, 176400, 192000,
-                                    352800, 384000, 705600, 768000};
+                                    352800, 384000, 705600, 768000, 1411200, 1536000};
     for (uint32_t r : kStd) {
         for (const auto& rg : ranges) {
             if ((double)r >= rg.mMinimum && (double)r <= rg.mMaximum) { out.push_back(r); break; }
@@ -966,6 +967,11 @@ public:
                 return false;
             }
 
+            for (int i = 0; i < 20; ++i) {
+                if (detail::device_current_rate(device_) == rate_) break;
+                ::usleep(1000);
+            }
+
             // 设完后真 GetProperty 读取设备 StreamFormat ASBD，包括 rate, ch, bits, bytes, flags 校验
             AudioStreamBasicDescription devAsbd{};
             if (!detail::get_device_stream_format(device_, devAsbd)) {
@@ -1224,8 +1230,11 @@ public:
         // ⚠️ 这一步曾经漏掉：ring_ 只有 clear() 从没分配过，write() 直接对空
         // vector 做 memcpy ⟹ 段错误（实测 Pocket Master 上 SIGSEGV @ write）。
         // 只测 caps() 不会暴露这个缺陷，必须真的 open+write 才能抓到。
-        ring_frames_ = (size_t)frames * 4u;
-        if (ring_frames_ < 1024) ring_frames_ = 1024;
+        // Keep a time-based queue. A fixed 4x period becomes too shallow at high
+        // rates, especially for 768/1411/1536 kHz DoP streams.
+        const size_t requestedRingFrames = static_cast<size_t>(std::ceil(
+            static_cast<double>(rate_) * buffer_ms_ / 1000.0));
+        ring_frames_ = std::max<size_t>(1024, std::max<size_t>(frames * 2u, requestedRingFrames));
         ring_.assign(ring_frames_ * (size_t)channels_, 0);
         write_pos_ = read_pos_ = 0;
 
@@ -1259,6 +1268,11 @@ public:
         if (!opened_ || !initialized_) {
             fail(OutputError::NotOpened, "start 前必须先 open");
             return false;
+        }
+        // Arm the unit first. Start actual IO after the first queued frame.
+        if (write_pos_.load(std::memory_order_acquire) == read_pos_.load(std::memory_order_acquire)) {
+            start_pending_ = true;
+            return true;
         }
         const OSStatus st = ::AudioOutputUnitStart(unit_);
         if (st != noErr) {
@@ -1307,6 +1321,19 @@ public:
                         interleaved + i * (size_t)channels_,
                         sizeof(int32_t) * (size_t)channels_);
         }
+        // Publish the frame before starting IO. The render callback may run immediately
+        // after AudioOutputUnitStart(), so publishing afterwards would expose an empty
+        // ring and create a silent first frame.
+        write_pos_ = (write_pos_ + n) % capacity;
+        if (start_pending_) {
+            const OSStatus startStatus = ::AudioOutputUnitStart(unit_);
+            if (startStatus == noErr) {
+                running_ = true;
+                start_pending_ = false;
+            } else {
+                fail(OutputError::StartFailed, "首帧入队后启动输出失败（OSStatus=" + std::to_string((int)startStatus) + ")");
+            }
+        }
         // ⚠️ 1.1.2 修正（P0-3 后续）：这里**不再**记录 DoP 相位。
         //
         // 旧实现在生产者侧算「最后一帧入队的是 0x05 ⟹ 欠载时下一帧用 0xFA」。这个推断在
@@ -1316,19 +1343,31 @@ public:
         // 而且这个字节跨线程（write 线程写、render 线程读）本来就是一条数据竞争。
         // 现在相位只由渲染线程持有（dopPhase_，见 dop_silence_fill.h 的 DopPhase），
         // 从**真正渲染出去的最后一帧**接续；生产者线程不参与，竞争与错相一起消失。
-        write_pos_ = (write_pos_ + n) % capacity;
         frames_written_ += n;
         return n;
     }
 
     void pause() override {
         std::lock_guard<std::mutex> lk(mu_);
-        if (running_ && unit_) { ::AudioOutputUnitStop(unit_); running_ = false; paused_ = true; }
+        if (running_ && unit_) {
+            ::AudioOutputUnitStop(unit_);
+            wait_for_device_stop_locked();
+            running_ = false;
+            paused_ = true;
+        }
     }
 
     void resume() override {
         std::lock_guard<std::mutex> lk(mu_);
-        if (paused_ && unit_) { ::AudioOutputUnitStart(unit_); running_ = true; paused_ = false; }
+        if (paused_ && unit_) {
+            const OSStatus st = ::AudioOutputUnitStart(unit_);
+            if (st == noErr) {
+                running_ = true;
+                paused_ = false;
+            } else {
+                fail(OutputError::StartFailed, "恢复输出失败（OSStatus=" + std::to_string((int)st) + ")");
+            }
+        }
     }
 
     void close() override {
@@ -1412,7 +1451,10 @@ public:
     bool restart_io() {
         std::lock_guard<std::mutex> lk(mu_);
         if (!unit_ || !initialized_) return false;
-        if (running_) ::AudioOutputUnitStop(unit_);
+        if (running_) {
+            ::AudioOutputUnitStop(unit_);
+            wait_for_device_stop_locked();
+        }
         const OSStatus st = ::AudioOutputUnitStart(unit_);
         running_ = (st == noErr);
         io_restarts_.fetch_add(1);
@@ -1817,6 +1859,12 @@ private:
         }
     }
 
+    void wait_for_device_stop_locked() {
+        if (device_ == kAudioObjectUnknown) return;
+        for (int i = 0; i < 50 && detail::device_is_running(device_); ++i)
+            ::usleep(1000);
+    }
+
     void close_locked() {
         // 2026-10-25：**不再归还硬件音量** —— 因为已改为「不接管」（见 open 的 2b）。
         // 硬件音量全程由系统控制，我们一个字节都没改过，自然也不需要恢复。
@@ -1824,6 +1872,7 @@ private:
         hwVol_ = detail::HwVolumeState{};
         if (unit_) {
             if (running_) ::AudioOutputUnitStop(unit_);
+            if (running_) wait_for_device_stop_locked();
             if (initialized_) ::AudioUnitUninitialize(unit_);
             ::AudioComponentInstanceDispose(unit_);
             unit_ = nullptr;
@@ -1833,6 +1882,7 @@ private:
         opened_ = false;
         initialized_ = false;
         running_ = false;
+        start_pending_ = false;
         paused_ = false;
         shared_ = false;
         dop_requested_.store(false, std::memory_order_relaxed);
@@ -1894,6 +1944,7 @@ private:
     bool hog_requested_ = false;
     bool hogged_ = false;
     bool shared_ = false;
+    bool start_pending_ = false;
     // ---- 物理格式锁定状态（2026-11-09，真 bit-perfect 的关键）----
     AudioStreamID physStream_ = kAudioObjectUnknown;  // 首个输出流的 AudioStreamID
     bool physLocked_ = false;      // 物理层已锁到源格式（读回校验通过）

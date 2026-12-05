@@ -3903,8 +3903,8 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
     [s addArrangedSubview:ti];
 
     if ([key isEqualToString:@"resample"]) {
-        NSMutableArray<NSString *> *rateVals = [NSMutableArray arrayWithObject:@"follow"];
-        NSMutableArray<NSString *> *rateTitles = [NSMutableArray arrayWithObject:RLPTr(@"跟随源")];
+        NSMutableArray<NSString *> *rateVals = [NSMutableArray arrayWithObjects:@"max", @"follow", nil];
+        NSMutableArray<NSString *> *rateTitles = [NSMutableArray arrayWithObjects:RLPTr(@"自动（设备最高）"), RLPTr(@"跟随源"), nil];
         for (id r in self.rates) {
             [rateVals addObject:[r stringValue]];
             [rateTitles addObject:[NSString stringWithFormat:@"%@ Hz", r]];
@@ -4609,6 +4609,8 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
         NSArray *rs = [json[@"rates"] isKindOfClass:[NSArray class]] ? json[@"rates"] : @[];
         self_.rates = rs;
         [self_.ratePopup removeAllItems];
+        [self_.ratePopup addItemWithTitle:RLPTr(@"自动（设备最高）")];
+        [[self_.ratePopup lastItem] setRepresentedObject:@"max"];
         [self_.ratePopup addItemWithTitle:RLPTr(@"跟随源")];
         [[self_.ratePopup lastItem] setRepresentedObject:@"follow"];
         [self_.ratePopup addItemWithTitle:RLPTr(@"源采样率")];
@@ -4618,7 +4620,7 @@ static BOOL RLPABSlotMatchesSettings(NSDictionary * _Nullable slot, NSDictionary
             [self_.ratePopup addItemWithTitle:[NSString stringWithFormat:@"%@ Hz", r]];
             [[self_.ratePopup lastItem] setRepresentedObject:[(NSNumber *)r stringValue]];
         }
-        [self_ selectPopup:self_.ratePopup settingKey:@"rate" defaultValue:@"follow"];
+        [self_ selectPopup:self_.ratePopup settingKey:@"rate" defaultValue:@"max"];
     }];
 }
 

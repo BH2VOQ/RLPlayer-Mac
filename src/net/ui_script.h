@@ -61,7 +61,7 @@ if (WV) document.documentElement.classList.add('webview2');
 // 所以不会把 Windows 形态误判成 mac。幂等：宿主垫片修好后 classList.add 重复调用无副作用。
 // 注意：WV 仍为 null 时 wcmd() 是空操作（消息发不出去），那是宿主侧要修的事；
 // 本函数只负责**让版面正确**，不假装消息能通。
-var IS_MAC_HOST = !!(window.webkit && window.webkit.messageHandlers);
+var IS_MAC_HOST = !window.RLPLAYER_IPAD && !!(window.webkit && window.webkit.messageHandlers);
 if (IS_MAC_HOST) document.documentElement.classList.add('machost');
 function wcmd(c) { try { if (WV) WV.postMessage(c); } catch (e) { } }
 
@@ -4948,7 +4948,7 @@ function loadSettings() {
     //   全新安装没有 conf → kv.rate 缺失 → 保持 HTML 第一项 follow。
     // 注意：这里【只改 DOM 初值，不立刻 saveSettings】，避免读到旧 conf 就回写。
     if (kv.rate === undefined) {
-      if (D('sRate')) D('sRate').value = 'follow';
+      if (D('sRate')) D('sRate').value = 'max';
     }
     if (kv.filter === undefined && D('sFilt') && D('sFilt').options.length) D('sFilt').selectedIndex = 0;
     if (kv.filterNx === undefined && D('sFiltNx') && D('sFiltNx').options.length) D('sFiltNx').selectedIndex = 0;

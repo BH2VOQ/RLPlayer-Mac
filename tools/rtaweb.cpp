@@ -334,7 +334,7 @@ struct PlayParams {
     std::string filter;      // 1x（44.1/48k）用；空 = 默认 Kaiser
     std::string filterNx;    // Nx（>=88.2k）用；空则沿用 filter
     std::string shaper = "none";
-    std::string rate;        // "src" | "max" | 数字
+    std::string rate = "max";        // 默认自动跟随设备最高支持率
     // U5（Windows v3.3.11 移植）：PCM 采样率族策略（prefer | strict | compatible）。
     // ★ 本包默认 compatible（上游默认 prefer）：升级后「44.1k 源 + 只支持 48k 族的设备」
     //   仍能出声，不制造无声回归；要严格同族/优先同族由设置页显式切换。
@@ -10061,6 +10061,10 @@ static std::vector<rta::diag::BundleEntry> diag_bundle_items() {
     return items;
 }
 
+// JSON feedback is escaped again inside the envelope. Keep a separate lower raw
+// payload budget so the serialized JSON stays below the 8 MB backend limit.
+static constexpr std::size_t kFeedbackJsonBudgetBytes = 5'500'000u;
+
 static rta::diag::AssembleResult diag_bundle_assemble(rta::diag::BundleSpec spec,
                                                       std::vector<rta::diag::BundleEntry> items) {
     return rta::diag::assemble_with_report(spec, std::move(items),
@@ -10081,7 +10085,8 @@ static rta::diag::AssembleResult diag_bundle_assemble(rta::diag::BundleSpec spec
 // 失败（组装失败 / 超预算 / 无法序列化）一律返回空串，调用方据此拒绝上传。
 std::string rlapp::diag_json(std::size_t budget_bytes) {
     auto spec = diag_bundle_spec();
-    if (budget_bytes > 0) spec.budget_bytes = budget_bytes;
+    const std::size_t requested = budget_bytes > 0 ? budget_bytes : kFeedbackJsonBudgetBytes;
+    spec.budget_bytes = std::min(requested, kFeedbackJsonBudgetBytes);
     auto result = diag_bundle_assemble(spec, diag_bundle_items());
     if (!result.ok || result.over_budget) return std::string();
     return rta::diag::bundle_json(result);
@@ -10272,7 +10277,7 @@ static std::map<std::string, std::string> profile_snapshot_keys() {
     };
     put("filter", p.filter);
     put("filterNx", p.filterNx);
-    put("rate", p.rate.empty() ? std::string("follow") : p.rate);
+    put("rate", p.rate.empty() ? std::string("max") : p.rate);
     put("rateFamilyPolicy", p.rateFamilyPolicy);
     put("dsd", std::to_string(p.dsd));
     put("dsdnative", p.dsdNative ? "1" : "0");
@@ -16180,7 +16185,9 @@ static std::string handle(const rta::net::HttpRequest& rq, std::string& ct) {
     // tests/test_diag_bundle_json.cpp。
     if (path_no_query(rq.path) == "/api/diagjson") {
         ct = "application/json; charset=utf-8";
-        auto result = diag_bundle_assemble(diag_bundle_spec(), diag_bundle_items());
+        auto jsonSpec = diag_bundle_spec();
+        jsonSpec.budget_bytes = kFeedbackJsonBudgetBytes;
+        auto result = diag_bundle_assemble(jsonSpec, diag_bundle_items());
         if (!result.ok || result.over_budget) {
             rta::net::webui_set_status(500);
             return "{\"ok\":false,\"code\":\"diag.package_incomplete\",\"error\":\"" + jesc(result.err.empty() ? "诊断包超过预算" : result.err) + "\"}";

@@ -102,3 +102,5 @@ AGENTS.md
 # Python 字节码缓存（tools/*.py 被 import 时生成，不属源码）
 __pycache__/
 *.pyc
+
+/build-ipad-sources.tar.gz

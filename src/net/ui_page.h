@@ -1544,8 +1544,8 @@ h += "#npPage .npedge{display:none}";
     // 首次默认 = follow（跟随系统）。理由见 src/audio/rate_pick.h 的 "follow" 注：
     // 默认 max 会挑设备最高率（例如 384k），而声卡当前配置常常是 48k，独占按 384k
     // 开流在某些设备上直接不出声（用户 2026-10-22 功能1 的原话）。
-    h += "<select id=sRate><option value=follow>跟随系统</option><option value=max>自动（设备最高）</option><option value=src>源采样率</option>";
-    for (int r : {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000}) {
+    h += "<select id=sRate><option value=max>自动（设备最高）</option><option value=follow>跟随系统</option><option value=src>源采样率</option>";
+    for (int r : {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000, 1411200, 1536000}) {
         h += "<option value=" + std::to_string(r) + ">" + std::to_string(r) + "</option>";
     }
     h += "</select>";
@@ -1600,7 +1600,7 @@ h += "#npPage .npedge{display:none}";
     h += "<button class=k id=bStop title='停止'><svg width=15 height=15 viewBox='0 0 24 24' fill=currentColor><rect x='6' y='6' width='12' height='12' rx='2'/></svg></button>";
     h += "</div><div class=prog><span id=tpos title='当前时间'>0:00</span><div class=track id=seek title='点击跳转'><i id=bar></i></div><span id=tdur title='总时长'>0:00</span></div></div>";
     h += "<div class=vol><button class=ibtn id=bLyric title='歌词'><svg width=16 height=16 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=1.8><path d='M4 5h16M4 10h16M4 15h10'/><circle cx='18' cy='17' r='2.5'/></svg></button>";
-    h += "<button class=ibtn id=bChain title='信号链'><svg width=16 height=16 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=1.8><path d='M9 12a3 3 0 016 0'/><path d='M6 12H3M21 12h-3'/><circle cx=12 cy=12 r=3'/></svg></button>";
+    h += "<button class=ibtn id=bChain title='信号链'><svg width=16 height=16 viewBox='0 0 24 24' fill=none stroke=currentColor stroke-width=1.8><path d='M9 12a3 3 0 016 0'/><path d='M6 12H3M21 12h-3'/><circle cx=12 cy=12 r='3'/></svg></button>";
     h += "<span id=bpBadge title=''></span>";
     // 2026-10-26 F-4：有新版时的常驻徽标（用户要求「自动提示用户更新」）。
     //   放右簇而不是中间：不打断听歌；点击去「设置 → 诊断」的更新卡片。

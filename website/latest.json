@@ -1,8 +1,8 @@
 {
-  "version": "2.1.0",
-  "notes": "RLPlayer 2.1.0",
-  "download_url": "https://github.com/BH2VOQ/RLPlayer-Mac/releases/download/v2.1.0/RLPlayer-2.1.0-macOS-arm64.dmg",
-  "sha256": "1b5edd1ad82e16099c320318654e36f937b26bcf9b9b8b3bbc4cfe97afec732a",
-  "size": 10224876,
-  "published_at": "2026-11-26T05:12:00Z"
+  "version": "2.1.1",
+  "notes": "RLPlayer 2.1.1\n\n- 播放链路：修复首帧入环与 AudioUnit 启动顺序竞态，避免首帧静音、DoP 首帧异常和爆音。\n- CoreAudio：收紧暂停、恢复和 IO 重启的停止等待，并按采样率扩展环形缓冲。\n- 采样率：加入 1,411,200 Hz 与 1,536,000 Hz 能力探测。\n- 稳定性：修复 EQ 热加载回归测试的时序误报。\n\nPlayback: fixed the first-frame ring-buffer/AudioUnit start race that could cause silence, DoP first-frame glitches, or pops.\nCoreAudio pause, resume, IO restart, rate capability detection, and EQ hot-reload timing were hardened.",
+  "download_url": "https://github.com/BH2VOQ/RLPlayer-Mac/releases/download/v2.1.1/RLPlayer-2.1.1-macOS-arm64.dmg",
+  "sha256": "9ec8c100443f7b4c3da1280a507a3ea13749cd9b8927e53b41e932acbef2c742",
+  "size": 10226413,
+  "published_at": "2026-12-05T05:45:58Z"
 }

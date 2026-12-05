@@ -152,8 +152,16 @@ static void test_eq_reload_preserves_seek_recovery(const std::string& wavPath) {
     p.backend = "null";
 
     const bool reloaded = eq_hot_reload(p, 0.5, "test-eq-preserve-seek");
-    // 等待 queue_thread 消费 seekReq 或跑完（2s 静音在 null sink 上约几毫秒~几十毫秒）
-    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    // 等待 queue_thread 完成首个状态发布。固定睡 80ms 会把线程调度抖动
+    // 误报成“定位丢失”，尤其是 CI 或首次启动时。这里使用有界等待，
+    // 同时给出足够时间让 null sink 完成 2 秒静音测试曲。
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (g_ps.total.load() == 0 && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    while (g_ps.total.load() > 0 &&
+           g_ps.played.load() < (g_ps.total.load() * 45) / 100 &&
+           std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     const size_t played = g_ps.played.load();
     const size_t total = g_ps.total.load();
     const bool pausedAfter = g_ps.paused.load() || g_ps.pauseReq.load();
