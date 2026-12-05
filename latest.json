@@ -1,8 +1,8 @@
 {
-  "version": "2.1.1",
-  "notes": "• 修复 CoreAudio 首帧缓冲发布和 AudioUnit 启动的竞态，改善暂停、恢复和 IO 重启。\n• 按采样率扩展环形缓冲，并探测 1,411,200 Hz 与 1,536,000 Hz 输出能力。\n• 改进诊断包错误处理，避免将错误响应当作诊断数据上传。",
-  "download_url": "https://github.com/BH2VOQ/RLPlayer-Mac/releases/download/v2.1.1/RLPlayer-2.1.1-macOS-arm64.dmg",
-  "sha256": "9ec8c100443f7b4c3da1280a507a3ea13749cd9b8927e53b41e932acbef2c742",
-  "size": 10226413,
+  "version": "2.2.2",
+  "notes": "• 数字音乐台的滤波器详情新增频响、通带、群延迟和冲激响应曲线。\n• 正在播放页可在波形上拖选、移动和清除片段循环，支持 CUE 分轨。\n• 两个 EQ 预设入口均可选择不载入，旁路后保留手调频段和前级。\n• 修复打开一侧栏时歌词偏离播放页中线的问题。\n• 软件更新弹窗显示目标版本的完整更新说明，长说明可以滚动和复制。\n• 修复 CoreAudio 首帧缓冲发布和 AudioUnit 启动的竞态，改善暂停、恢复和 IO 重启。\n• 按采样率扩展环形缓冲，并探测 1,411,200 Hz 与 1,536,000 Hz 输出能力。\n• 改进诊断包错误处理，避免将错误响应当作诊断数据上传。",
+  "download_url": "https://github.com/BH2VOQ/RLPlayer-Mac/releases/download/v2.2.2/RLPlayer-2.2.2-macOS-arm64.dmg",
+  "sha256": "ead7954ddbce8c121ee3109acd4dc9588e1f3d73dd0fab59fbad1df2f2504095",
+  "size": 10591358,
   "published_at": "2026-12-05T05:45:58Z"
 }
